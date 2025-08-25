@@ -6,7 +6,7 @@ export const messageSchema = z.object({
   content: z.string(),
   language: z.enum(['en', 'hi', 'pa', 'auto']),
   isUser: z.boolean(),
-  timestamp: z.date(),
+  timestamp: z.union([z.date(), z.string().transform((str) => new Date(str))]),
   audioUrl: z.string().optional(),
 });
 

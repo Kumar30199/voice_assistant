@@ -1,7 +1,12 @@
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import multer from "multer";
+
+// Extend Express Request type for multer
+interface MulterRequest extends Request {
+  file?: Express.Multer.File;
+}
 import { 
   asrRequestSchema, 
   chatRequestSchema, 
@@ -39,7 +44,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }
 
   // ASR endpoint - Speech to Text
-  app.post("/api/asr", upload.single('audio'), async (req, res) => {
+  app.post("/api/asr", upload.single('audio'), async (req: MulterRequest, res) => {
     try {
       let audioBuffer: Buffer;
       
