@@ -1,0 +1,84 @@
+Create a Multilingual Voice Assistant named Vaanee that understands and speaks English, Hindi, and Punjabi.
+
+Mandatory Conditions:
+
+Use only free Hugging Face Inference API (no paid API, no OpenAI, no Gemini).
+
+Models to be used (must integrate properly):
+
+Speech-to-Text (ASR): Systran/faster-whisper-medium
+
+Language Detection: facebook/fasttext-language-identification
+
+Optional Translation: facebook/nllb-200-distilled-600M
+
+Chat / LLM: HuggingFaceH4/zephyr-7b-beta
+
+Text-to-Speech (TTS):
+
+English → facebook/mms-tts-eng
+
+Hindi → facebook/mms-tts-hin
+
+Punjabi → facebook/mms-tts-pan
+
+Core Requirements (must work properly):
+
+Frontend (React + Tailwind + Framer Motion)
+
+Premium interface: animated mic button with glowing pulse and live waveform visualization.
+
+Chat bubbles for user and assistant messages with copy + play buttons.
+
+Controls for: language mode (auto/force EN/HI/PA), input method (voice or text), TTS speed, and theme (dark/light).
+
+Smooth animations and professional UI design.
+
+Backend (Node.js + Express)
+
+Create API endpoints:
+
+/api/asr → convert recorded audio to text using Whisper model.
+
+/api/chat → send conversation to Zephyr LLM and always get back a valid text response.
+
+/api/tts → convert assistant’s text reply to speech using correct TTS model (EN/HI/PA).
+
+Hugging Face API key stored in .env (Replit Secrets), never exposed to frontend.
+
+The backend must ensure every request returns a valid response, even if errors occur (fallback to text).
+
+Conversation Flow (must always respond):
+
+User speaks → ASR transcribes → Language detected → Query sent to LLM → LLM generates reply → TTS converts reply into audio → Audio plays in UI.
+
+If TTS fails, still show text.
+
+If ASR fails, show error and allow retry.
+
+Assistant must always give a reply for every input (no silent failures).
+
+System Prompt for LLM:
+“You are Vaanee, a multilingual voice assistant. You natively understand and respond in English, Hindi, and Punjabi. Always reply in the same language as the user. Keep responses natural and short unless detailed explanation is requested. Never skip a response — always generate a reply. Refuse unsafe requests politely.”
+
+Extra Features:
+
+Show typing dots / loading animation while LLM is generating response.
+
+Store user preferences (theme, TTS speed, language mode) in localStorage.
+
+Show a language badge on each message bubble.
+
+Allow both voice input (mic button) and keyboard input (text).
+
+Deliverables:
+
+A complete full-stack project (React frontend + Node backend) that works in one click on Replit.
+
+Must handle record → transcribe → detect language → generate reply → convert to speech → play without errors.
+
+The assistant must reply to every user input properly (no empty or missing responses).
+
+Code should be clean, modular, and well-documented.
+
+Include a README with setup and run instructions.
