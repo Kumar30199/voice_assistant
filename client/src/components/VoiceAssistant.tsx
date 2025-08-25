@@ -11,12 +11,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
-import { useVoiceRecording } from '@/hooks/useVoiceRecording';
+import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { ChatMessage } from './ChatMessage';
-import { WaveformVisualization } from './WaveformVisualization';
 import { apiRequest } from '@/lib/queryClient';
-import { blobToBase64, getLanguageName } from '@/lib/audioUtils';
 import type { Message, UserPreferences } from '@shared/schema';
 import type { UserSettings } from '@/types';
 
@@ -46,26 +45,23 @@ export function VoiceAssistant() {
   const queryClient = useQueryClient();
 
   const {
-    recordingState,
-    visualizationData,
+    isRecording,
+    transcription,
+    confidence,
     toggleRecording,
-  } = useVoiceRecording();
+  } = useSpeechRecognition();
+
+  const {
+    isSpeaking,
+    speak,
+    stop: stopSpeaking,
+  } = useSpeechSynthesis();
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // ASR Mutation
-  const asrMutation = useMutation({
-    mutationFn: async (audioBlob: Blob) => {
-      const formData = new FormData();
-      formData.append('audio', audioBlob, 'recording.webm');
-      
-      const response = await apiRequest('POST', '/api/asr', formData);
-      return response.json();
-    },
-  });
 
   // Chat Mutation
   const chatMutation = useMutation({
@@ -79,37 +75,32 @@ export function VoiceAssistant() {
     },
   });
 
-  // TTS Mutation
-  const ttsMutation = useMutation({
-    mutationFn: async ({ text, language, speed }: { text: string; language: string; speed: number }) => {
-      const response = await apiRequest('POST', '/api/tts', {
-        text,
-        language,
-        speed,
-      });
-      return response.json();
-    },
-  });
 
   const handleVoiceInput = async () => {
     try {
-      const audioBlob = await toggleRecording();
-      if (!audioBlob) return; // Started recording
-
-      // Transcribe audio
-      const asrResult = await asrMutation.mutateAsync(audioBlob);
-      
-      if (!asrResult.success || !asrResult.transcription) {
-        toast({
-          title: "Transcription failed",
-          description: asrResult.error || "Failed to transcribe audio",
-          variant: "destructive",
-        });
+      // If currently recording, stop and process
+      if (isRecording) {
+        toggleRecording(settings.languageMode);
         return;
       }
 
-      const transcription = asrResult.transcription;
-      const detectedLanguage = asrResult.detectedLanguage || 'en';
+      // Start recording
+      toggleRecording(settings.languageMode);
+      
+    } catch (error) {
+      console.error('Voice input error:', error);
+      toast({
+        title: "Voice input failed",
+        description: "Please check microphone permissions and try again",
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Handle transcription results
+  useEffect(() => {
+    if (transcription && !isRecording) {
+      const detectedLanguage = settings.languageMode === 'auto' ? 'en' : settings.languageMode;
 
       // Add user message
       const userMessage: Message = {
@@ -123,17 +114,9 @@ export function VoiceAssistant() {
       setMessages(prev => [...prev, userMessage]);
 
       // Get assistant response
-      await handleChatResponse(transcription, settings.languageMode === 'auto' ? detectedLanguage : settings.languageMode);
-
-    } catch (error) {
-      console.error('Voice input error:', error);
-      toast({
-        title: "Voice input failed",
-        description: "Please check microphone permissions and try again",
-        variant: "destructive",
-      });
+      handleChatResponse(transcription, detectedLanguage);
     }
-  };
+  }, [transcription, isRecording]);
 
   const handleTextInput = async () => {
     if (!textInput.trim()) return;
@@ -177,27 +160,10 @@ export function VoiceAssistant() {
 
       setMessages(prev => [...prev, assistantMessage]);
 
-      // Generate TTS if voice mode
+      // Generate TTS if voice mode using browser's Speech Synthesis
       if (settings.inputMethod === 'voice') {
         try {
-          const ttsResult = await ttsMutation.mutateAsync({
-            text: assistantText,
-            language: responseLanguage,
-            speed: settings.ttsSpeed,
-          });
-
-          if (ttsResult.success && ttsResult.audioData) {
-            // Update message with audio URL
-            setMessages(prev => prev.map(msg => 
-              msg.id === assistantMessage.id 
-                ? { ...msg, audioUrl: ttsResult.audioData }
-                : msg
-            ));
-
-            // Auto-play if enabled
-            const audio = new Audio(ttsResult.audioData);
-            audio.play().catch(console.warn);
-          }
+          await speak(assistantText, responseLanguage, settings.ttsSpeed);
         } catch (ttsError) {
           console.warn('TTS failed, but text response is available:', ttsError);
         }
@@ -358,12 +324,7 @@ export function VoiceAssistant() {
         {/* Input Area */}
         <div className="p-4">
           {settings.inputMethod === 'voice' ? (
-            <div className="flex items-center justify-center space-x-4">
-              <WaveformVisualization 
-                data={visualizationData}
-                isActive={recordingState.isRecording}
-              />
-              
+            <div className="flex items-center justify-center space-x-4">              
               <motion.div
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
@@ -371,15 +332,17 @@ export function VoiceAssistant() {
                 <Button
                   size="lg"
                   onClick={handleVoiceInput}
-                  disabled={asrMutation.isPending || chatMutation.isPending}
+                  disabled={chatMutation.isPending || isSpeaking}
                   className={`w-16 h-16 rounded-full transition-all duration-300 ${
-                    recordingState.isRecording 
+                    isRecording
                       ? 'bg-red-500 hover:bg-red-600 animate-pulse' 
+                      : isSpeaking
+                      ? 'bg-blue-500 hover:bg-blue-600 animate-pulse'
                       : 'bg-primary-500 hover:bg-primary-600'
                   }`}
                   data-testid="button-microphone"
                 >
-                  {recordingState.isRecording ? (
+                  {isRecording ? (
                     <MicOff className="h-6 w-6" />
                   ) : (
                     <Mic className="h-6 w-6" />
@@ -388,7 +351,7 @@ export function VoiceAssistant() {
               </motion.div>
               
               <span className="text-sm text-muted-foreground">
-                {recordingState.isRecording ? 'Recording...' : 'Tap to speak'}
+                {isRecording ? 'Listening...' : isSpeaking ? 'Speaking...' : 'Tap to speak'}
               </span>
             </div>
           ) : (
@@ -420,12 +383,12 @@ export function VoiceAssistant() {
           <div className="flex items-center justify-between text-sm">
             <div className="flex items-center space-x-2">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-muted-foreground">Connected to Hugging Face</span>
+              <span className="text-muted-foreground">Using Browser Speech APIs (Free)</span>
             </div>
             <div className="flex items-center space-x-4 text-xs text-muted-foreground">
-              <span>ASR: Whisper</span>
-              <span>LLM: Zephyr-7B</span>
-              <span>TTS: MMS</span>
+              <span>ASR: Web Speech API</span>
+              <span>Chat: Enhanced Multilingual</span>
+              <span>TTS: Speech Synthesis API</span>
             </div>
           </div>
         </CardContent>
